@@ -1,0 +1,46 @@
+name: Build NootedBrown (personal test)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract supplied source
+        run: |
+          test -f NootedBrown-master.zip
+          echo "d3985ad2f1b4eee8e21407a034e2b9158c8b946d4c9a640d5addcd698a26828b  NootedBrown-master.zip" | shasum -a 256 -c -
+          unzip -q NootedBrown-master.zip -d "$RUNNER_TEMP/source"
+      - name: Fetch build dependencies
+        run: |
+          git clone --depth 1 --recurse-submodules https://git.chefkiss.dev/AppleHax/AppleForge.git "$RUNNER_TEMP/AppleForge"
+          git -C "$RUNNER_TEMP/AppleForge" rev-parse HEAD
+          git -C "$RUNNER_TEMP/AppleForge" submodule status --recursive
+      - name: Build x86_64 release
+        working-directory: ${{ runner.temp }}/source/NootedBrown-master
+        env:
+          AppleForgePath: ${{ runner.temp }}/AppleForge
+          NRED_BUILD_BRANCH: nootedbrown
+        run: bash tools/build-manual.sh
+      - name: Package and verify
+        run: |
+          KEXT="$RUNNER_TEMP/source/NootedBrown-master/build/branches/nootedbrown/macosx/x86_64/release/NootedRed.kext"
+          plutil -lint "$KEXT/Contents/Info.plist"
+          lipo -verify_arch x86_64 "$KEXT/Contents/MacOS/NootedRed"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$KEXT/Contents/Info.plist"
+          mkdir -p "$RUNNER_TEMP/artifact"
+          ditto -c -k --keepParent "$KEXT" "$RUNNER_TEMP/artifact/NootedBrown-1.2.2-RELEASE.zip"
+          cd "$RUNNER_TEMP/artifact"
+          shasum -a 256 NootedBrown-1.2.2-RELEASE.zip > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NootedBrown-x86_64
+          path: ${{ runner.temp }}/artifact/
+          if-no-files-found: error
+          retention-days: 7

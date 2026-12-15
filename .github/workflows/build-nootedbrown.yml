@@ -2,42 +2,69 @@ name: Build NootedBrown (personal test)
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Intel macOS runner
+        required: true
+        type: choice
+        default: macos-26-intel
+        options:
+          - macos-26-intel
+          - macos-15-intel
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/build-nootedbrown.yml'
 
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
-      - name: Extract supplied source
+        with:
+          persist-credentials: false
+      - name: Verify build environment
         run: |
-          test -f NootedBrown-master.zip
-          echo "d3985ad2f1b4eee8e21407a034e2b9158c8b946d4c9a640d5addcd698a26828b  NootedBrown-master.zip" | shasum -a 256 -c -
-          unzip -q NootedBrown-master.zip -d "$RUNNER_TEMP/source"
+          set -euo pipefail
+          sw_vers
+          uname -m
+          test "$(uname -m)" = x86_64
+          xcodebuild -version
+          xcrun --find clang
+          test -f tools/build-manual.sh
+          test -f xmake.lua
+          test -f NootedRed/Info.plist
       - name: Fetch build dependencies
         run: |
+          set -euo pipefail
           git clone --depth 1 --recurse-submodules https://git.chefkiss.dev/AppleHax/AppleForge.git "$RUNNER_TEMP/AppleForge"
           git -C "$RUNNER_TEMP/AppleForge" rev-parse HEAD
           git -C "$RUNNER_TEMP/AppleForge" submodule status --recursive
       - name: Build x86_64 release
-        working-directory: ${{ runner.temp }}/source/NootedBrown-master
         env:
           AppleForgePath: ${{ runner.temp }}/AppleForge
           NRED_BUILD_BRANCH: nootedbrown
         run: bash tools/build-manual.sh
       - name: Package and verify
         run: |
-          KEXT="$RUNNER_TEMP/source/NootedBrown-master/build/branches/nootedbrown/macosx/x86_64/release/NootedRed.kext"
+          set -euo pipefail
+          KEXT="$GITHUB_WORKSPACE/build/branches/nootedbrown/macosx/x86_64/release/NootedRed.kext"
           plutil -lint "$KEXT/Contents/Info.plist"
           lipo -verify_arch x86_64 "$KEXT/Contents/MacOS/NootedRed"
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$KEXT/Contents/Info.plist"
+          VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$KEXT/Contents/Info.plist")
+          echo "Built NootedBrown version: $VERSION"
           mkdir -p "$RUNNER_TEMP/artifact"
-          ditto -c -k --keepParent "$KEXT" "$RUNNER_TEMP/artifact/NootedBrown-1.2.2-RELEASE.zip"
+          ZIP="NootedBrown-$VERSION-RELEASE.zip"
+          ditto -c -k --keepParent "$KEXT" "$RUNNER_TEMP/artifact/$ZIP"
           cd "$RUNNER_TEMP/artifact"
-          shasum -a 256 NootedBrown-1.2.2-RELEASE.zip > SHA256SUMS.txt
+          shasum -a 256 "$ZIP" > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: NootedBrown-x86_64

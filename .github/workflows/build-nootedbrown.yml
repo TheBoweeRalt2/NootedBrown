@@ -27,7 +27,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Verify build environment
@@ -57,7 +57,7 @@ jobs:
           set -euo pipefail
           KEXT="$GITHUB_WORKSPACE/build/branches/nootedbrown/macosx/x86_64/release/NootedRed.kext"
           plutil -lint "$KEXT/Contents/Info.plist"
-          lipo -verify_arch x86_64 "$KEXT/Contents/MacOS/NootedRed"
+          lipo "$KEXT/Contents/MacOS/NootedRed" -verify_arch x86_64
           VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$KEXT/Contents/Info.plist")
           echo "Built NootedBrown version: $VERSION"
           mkdir -p "$RUNNER_TEMP/artifact"

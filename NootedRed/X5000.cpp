@@ -318,6 +318,7 @@ void X5000::processKext(KernelPatcher& patcher, const size_t id, const mach_vm_a
 {
     if (kextRadeonX5000.loadIndex != id) { return; }
 
+    SYSLOG("X5000", "PB01: X5000 entered");
     NRed::singleton().hwLateInit();
 
     UInt32*           orgChannelTypes;
@@ -386,6 +387,7 @@ void X5000::processKext(KernelPatcher& patcher, const size_t id, const mach_vm_a
             SYSLOG("X5000", "Failed to route AMDHWMemory::allocateLargeBlocks");
         }
     }
+    SYSLOG("X5000", "PB01: starting allocator and scheduler patches");
     patchIOAccelAllocPages(patcher, id, slide, size);
     patchVideoProcessCommand(
         patcher, id, slide, size,
@@ -393,42 +395,8 @@ void X5000::processKext(KernelPatcher& patcher, const size_t id, const mach_vm_a
         "__ZN35AMDRadeonX5000_AMDAccelVideoContext13fetchResourceEP22_AMDVideoResourceParamP21_AMDVideoResourceInfo");
     patchSWSchedulerAdvance(patcher, id, slide, size);
 
-    const auto isGfxOffSupported =
-        patcher.solveSymbol(id, "__ZN28AMDRadeonX5000_AMDRTHardware17isGfxOffSupportedEv", slide, size);
-    if (isGfxOffSupported != 0) {
-        const auto* code = reinterpret_cast<const UInt8*>(isGfxOffSupported);
-        if (code[0] == 0x55 && code[1] == 0x48 && code[2] == 0x89 && code[3] == 0xe5 && code[4] == 0x8a &&
-            code[5] == 0x87) {
-            this->gfxOffSupportedOffset = *reinterpret_cast<const UInt32*>(code + 6);
-            DBGLOG("X5000", "Detected gfxOffSupportedOffset = 0x%x", this->gfxOffSupportedOffset);
-        } else {
-            this->gfxOffSupportedOffset = 0x206b8;
-        }
-    } else {
-        patcher.clearError();
-        this->gfxOffSupportedOffset = 0x206b8;
-    }
-
-    PenguinWizardry::PatternRouteRequest rtStartReq{
-        "__ZN28AMDRadeonX5000_AMDRTHardware16hardwareDidStartEv",
-        wrapRTHardwareDidStart, this->orgRTHardwareDidStart};
-    if (!rtStartReq.route(patcher, id, slide, size)) {
-        patcher.clearError();
-        SYSLOG("X5000", "Failed to route AMDRTHardware::hardwareDidStart");
-    }
-
-    PenguinWizardry::PatternRouteRequest gfxOffRoutes[] = {
-        {"__ZN28AMDRadeonX5000_AMDRTHardware17isGfxOffSupportedEv", returnZero},
-        {"__ZN28AMDRadeonX5000_AMDRTHardware12enableGfxOffEv", returnZero},
-        {"__ZN30AMDRadeonX5000_AMDGFX9Hardware19gfxOffTimerCallbackEv", returnZero},
-    };
-    for (auto& req : gfxOffRoutes) {
-        if (!req.route(patcher, id, slide, size)) {
-            patcher.clearError();
-            DBGLOG("X5000", "Optional GFXOFF route omitted: %s", req.symbol);
-        }
-    }
-    NRed::singleton().setProp32("NRedGFXOFFPatched", 1);
+    // Picasso A/B build: leave native GFXOFF alone, including hardwareDidStart.
+    SYSLOG("X5000", "PB01: GFXOFF overrides omitted");
 
     if (currentKernelVersion() >= MACOS_11) {
         PenguinWizardry::PatternSolveRequest solveRequest{"__ZN30AMDRadeonX5000_AMDGFX9Hardware15notifyGfxAccessEv",
@@ -589,6 +557,7 @@ void X5000::setVCN0Capability(void* const self, const bool enabled)
 // TODO: Replace with IP Discovery?
 void X5000::wrapSetupAndInitializeHWCapabilities(void* const self)
 {
+    SYSLOG("X5000", "PB01: hardware capabilities entered");
     auto& seCount  = singleton().seCountField(self);
     auto& shCount  = singleton().shCountField(self);
     auto& hwMaxCUs = singleton().hwMaxCUsField(self);
@@ -620,6 +589,7 @@ void X5000::wrapSetupAndInitializeHWCapabilities(void* const self)
     singleton().hasGetAllClockLimitsField(self)  = false;
     if (currentKernelVersion() >= MACOS_10_15) { singleton().dccDisplayableSupportField(self) = true; }
 
+    SYSLOG("X5000", "PB01: hardware capabilities complete");
     if (mediaEnabled) { DBGLOG("X5000", "VCN0 media engine enabled from the device profile"); }
 }
 
@@ -739,16 +709,6 @@ bool X5000::wrapAllocateLargeBlocks(void* const self, void* const elem, const UI
     }
 
     return false;
-}
-
-void X5000::wrapRTHardwareDidStart(void* const self)
-{
-    FunctionCast(wrapRTHardwareDidStart, singleton().orgRTHardwareDidStart)(self);
-    if (self != nullptr && singleton().gfxOffSupportedOffset != 0) {
-        *reinterpret_cast<UInt8*>(reinterpret_cast<uintptr_t>(self) + singleton().gfxOffSupportedOffset) = 0;
-        NRed::singleton().setProp32("NRedGFXOFFDisabled", 1);
-        DBGLOG("X5000", "Disabled GFXOFF in RTHardware (offset 0x%x)", singleton().gfxOffSupportedOffset);
-    }
 }
 
 UInt32 X5000::returnZero() { return 0; }

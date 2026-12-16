@@ -1,4 +1,4 @@
-name: Build NootedBrown (personal test)
+name: Build NootedBrown (Picasso PB01)
 
 on:
   workflow_dispatch:
@@ -12,8 +12,9 @@ on:
           - macos-26-intel
           - macos-15-intel
   push:
-    branches: [master]
+    branches: [picasso-fix]
     paths:
+      - 'NootedRed/**'
       - '.github/workflows/build-nootedbrown.yml'
 
 permissions:
@@ -58,16 +59,20 @@ jobs:
           KEXT="$GITHUB_WORKSPACE/build/branches/nootedbrown/macosx/x86_64/release/NootedRed.kext"
           plutil -lint "$KEXT/Contents/Info.plist"
           lipo "$KEXT/Contents/MacOS/NootedRed" -verify_arch x86_64
+          strings "$KEXT/Contents/MacOS/NootedRed" > "$RUNNER_TEMP/pb01-strings.txt"
+          grep -F 'PB01: GFXOFF overrides omitted' "$RUNNER_TEMP/pb01-strings.txt"
+          ditto "$KEXT" "$RUNNER_TEMP/NootedBrown.kext"
+          KEXT="$RUNNER_TEMP/NootedBrown.kext"
           VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$KEXT/Contents/Info.plist")
           echo "Built NootedBrown version: $VERSION"
           mkdir -p "$RUNNER_TEMP/artifact"
-          ZIP="NootedBrown-$VERSION-RELEASE.zip"
+          ZIP="NootedBrown-$VERSION-Picasso-PB01.zip"
           ditto -c -k --keepParent "$KEXT" "$RUNNER_TEMP/artifact/$ZIP"
           cd "$RUNNER_TEMP/artifact"
           shasum -a 256 "$ZIP" > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: NootedBrown-x86_64
+          name: NootedBrown-Picasso-PB01-x86_64
           path: ${{ runner.temp }}/artifact/
           if-no-files-found: error
           retention-days: 7
